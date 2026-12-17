@@ -24,32 +24,31 @@ module.exports = plugin.defineWindow((ctx) => {
     // Discriminated union; one variant per phase carrying only that phase's data.
     // transition is pure (state + effects); dispatch runs effects and fires rev.
 
-    /**
-     * @typedef {Object} LaunchState
-     * @type {IdleState | ResolvingState | LaunchingState | RunningState | FailedState}
-     */
+    /** @typedef {{ phase: "idle" }} IdleState - Nothing in flight. */
+    /** @typedef {{ phase: "resolving" }} ResolvingState - Options resolving + validating. */
+    /** @typedef {{ phase: "launching", spec: ProcessSpec }} LaunchingState - Spec built, spawning. */
+    /** @typedef {{ phase: "running", handle: ProcessHandle }} RunningState - Process handle active. */
+    /** @typedef {{ phase: "failed", message: string }} FailedState - Exit summary / error. */
+    /** @typedef {IdleState | ResolvingState | LaunchingState | RunningState | FailedState} LaunchState */
 
-    /** @typedef {Object} IdleState - Nothing in flight. */
-    /** @typedef {Object} ResolvingState - Options resolved + validated. */
-    /** @typedef {Object} LaunchingState - Spec built, awaiting spawn. */
-    /** @typedef {Object} RunningState - Process handle active. */
-    /** @typedef {Object} FailedState - Exit summary / error. */
+    /** @typedef {{ type: "launch" }} LaunchRequestedEvent - Start a launch from idle or failed. */
+    /** @typedef {{ type: "scriptMissing" }} ScriptMissingEvent - scriptPath unset. */
+    /** @typedef {{ type: "resolved", spec: ProcessSpec }} ResolvedEvent - Options resolved into a spec. */
+    /** @typedef {{ type: "spawned", handle: ProcessHandle }} SpawnedEvent - Process.Spawn returned. */
+    /** @typedef {{ type: "exited", exit: ProcessExit }} ExitedEvent - The process exited. */
+    /** @typedef {LaunchRequestedEvent | ScriptMissingEvent | ResolvedEvent | SpawnedEvent | ExitedEvent} LaunchEvent */
 
-    /**
-     * @typedef {Object} LaunchEffect
-     * @type {SpawnEffect | WatchExitEffect | ToastScriptMissingEffect | ToastSuccessEffect | ToastErrorEffect}
-     */
-
-    /** @typedef {Object} SpawnEffect - Spawn the process. */
-    /** @typedef {Object} WatchExitEffect - Watch the handle for exit. */
-    /** @typedef {Object} ToastScriptMissingEffect - Show missing-script toast. */
-    /** @typedef {Object} ToastSuccessEffect - Show success toast. */
-    /** @typedef {Object} ToastErrorEffect - Show error toast. */
+    /** @typedef {{ type: "spawn", spec: ProcessSpec }} SpawnEffect - Spawn the process. */
+    /** @typedef {{ type: "watch-exit", handle: ProcessHandle }} WatchExitEffect - Watch the handle for exit. */
+    /** @typedef {{ type: "toast-script-missing" }} ToastScriptMissingEffect - Show missing-script toast. */
+    /** @typedef {{ type: "toast-success" }} ToastSuccessEffect - Show success toast. */
+    /** @typedef {{ type: "toast-error", message: string }} ToastErrorEffect - Show error toast. */
+    /** @typedef {SpawnEffect | WatchExitEffect | ToastScriptMissingEffect | ToastSuccessEffect | ToastErrorEffect} LaunchEffect */
 
     /**
      * Pure transition function: state + event → [nextState, effects].
      * @param {LaunchState} state
-     * @param {...*} event
+     * @param {LaunchEvent} event
      * @returns {[LaunchState, LaunchEffect[]]}
      */
     function transition(state, event) {
@@ -152,7 +151,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     /**
      * Dispatch an event through the state machine.
-     * @param {...*} event
+     * @param {LaunchEvent} event
      */
     function dispatch(event) {
         const [next, effects] = transition(state, event);
