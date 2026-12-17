@@ -13,7 +13,6 @@ module.exports = plugin.defineWindow((ctx) => {
     function placeholderToast() {
         Toast.Show({
             title: I18n.T("toast.placeholder"),
-            persistent: true,
         });
     }
 
@@ -26,6 +25,7 @@ module.exports = plugin.defineWindow((ctx) => {
             return {
                 label: I18n.T("button.label"),
                 title: I18n.T("button.title"),
+                icon: "terminal",
             };
         },
         run() {
@@ -38,11 +38,10 @@ module.exports = plugin.defineWindow((ctx) => {
         title: I18n.T("command.title"),
         description: I18n.T("command.description"),
         group: I18n.T("command.group"),
-        section: "general",
+        keywords: "pygame python game launcher",
         enabled: () => isDesktop,
         run() {
             placeholderToast();
-            return null;
         },
     });
 });
