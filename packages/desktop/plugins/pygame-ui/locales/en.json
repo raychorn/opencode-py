@@ -1,0 +1,8 @@
+{
+  "button.label": "Pygame UI",
+  "button.title": "Launch Pygame UI",
+  "command.title": "Open Pygame UI",
+  "command.description": "Launch the Pygame UI overlay",
+  "command.group": "General",
+  "toast.placeholder": "Pygame UI launcher — not wired yet"
+}

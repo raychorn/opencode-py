@@ -1,0 +1,6 @@
+#:schema ../plugin.schema.json
+id = "pygame-ui"
+name = "Pygame UI"
+version = "0.1.0"
+contract = "1.21"
+description = "Launches a Pygame UI overlay for OpenCode: a titlebar pill and a palette command that opens a Python/pygame session."
