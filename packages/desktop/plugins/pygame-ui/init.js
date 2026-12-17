@@ -14,6 +14,8 @@ module.exports = plugin.defineWindow((ctx) => {
     const App = ctx.GetService("App");
     const Toast = ctx.GetService("Toast");
     const Process = ctx.GetService("Process");
+    const Servers = ctx.GetService("Servers");
+    const Sessions = ctx.GetService("Sessions");
 
     const isDesktop = App.Platform !== "web";
 
@@ -126,6 +128,27 @@ module.exports = plugin.defineWindow((ctx) => {
         if (exit.killed) return "killed";
         if (exit.code !== undefined) return "exit code " + String(exit.code);
         return "no exit code";
+    }
+
+    /**
+     * Build a JSON context blob describing the desktop environment.
+     * @returns {string}
+     */
+    function buildContext() {
+        const endpoint = Servers.Endpoint();
+        const session = Sessions.Routed();
+        return JSON.stringify({
+            version: App.Version,
+            platform: App.Platform,
+            locale: App.Locale(),
+            server: endpoint === null ? null : endpoint.url,
+            sameMachine: endpoint === null ? false : endpoint.sameMachine,
+            serverKey: Servers.Current(),
+            sessionId: session === null ? null : session.id,
+            directory: session === null ? null : session.directory,
+            dataDir: App.PluginDataDir(),
+            tempDir: App.TempDir(),
+        });
     }
 
     /**
@@ -248,6 +271,7 @@ module.exports = plugin.defineWindow((ctx) => {
             args: [opts.scriptPath, ...opts.extraArgs],
             detached: true,
             cwd: opts.cwd,
+            env: { OPENCODE_PYGAME_CONTEXT: buildContext() },
         };
         dispatch({ type: "resolved", spec });
     }
