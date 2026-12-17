@@ -131,12 +131,15 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     /**
-     * Build a JSON context blob describing the desktop environment.
+     * Build the OPENCODE_PYGAME_CONTEXT JSON blob (minimal fields, never credentials).
+     * `server`/`sameMachine` are null/false when no live endpoint exists; `sessionId`/
+     * `directory` are null when no session is routed. `?? null` normalizes the
+     * documented `null | undefined` returns of Endpoint()/Routed() to strict null.
      * @returns {string}
      */
     function buildContext() {
-        const endpoint = Servers.Endpoint();
-        const session = Sessions.Routed();
+        const endpoint = Servers.Endpoint() ?? null;
+        const session = Sessions.Routed() ?? null;
         return JSON.stringify({
             version: App.Version,
             platform: App.Platform,
@@ -260,19 +263,22 @@ module.exports = plugin.defineWindow((ctx) => {
         if (state.phase !== "idle" && state.phase !== "failed") {
             return;
         }
-        dispatch({ type: "launch" });
         const opts = resolveOptions();
-        if (opts.scriptPath === null) {
-            dispatch({ type: "scriptMissing" });
-            return;
-        }
-        const spec = {
+        // Build the spec before entering resolving: buildContext() can throw while the
+        // app is unavailable, and a throw after dispatch would strand the machine in
+        // resolving with the button disabled until plugin reload.
+        const spec = opts.scriptPath === null ? null : {
             program: opts.pythonPath,
             args: [opts.scriptPath, ...opts.extraArgs],
             detached: true,
             cwd: opts.cwd,
             env: { OPENCODE_PYGAME_CONTEXT: buildContext() },
         };
+        dispatch({ type: "launch" });
+        if (spec === null) {
+            dispatch({ type: "scriptMissing" });
+            return;
+        }
         dispatch({ type: "resolved", spec });
     }
 });
