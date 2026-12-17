@@ -21,22 +21,163 @@ module.exports = plugin.defineWindow((ctx) => {
     const rev = ctx.CreateSignal();
 
     // Explicit state machine: Idle → Resolving → Launching → Running → Idle/Failed.
-    // One state variable; transitions are synchronous, effects (spawn, toasts) by caller.
-    let state = { phase: "idle" };
+    // Discriminated union; one variant per phase carrying only that phase's data.
+    // transition is pure (state + effects); dispatch runs effects and fires rev.
 
-    // @ts-ignore
-    function transition(newState) {
-        state = newState;
-        rev.Fire(); // fire signal so show() re-renders
+    /**
+     * @typedef {Object} LaunchState
+     * @type {IdleState | ResolvingState | LaunchingState | RunningState | FailedState}
+     */
+
+    /** @typedef {Object} IdleState - Nothing in flight. */
+    /** @typedef {Object} ResolvingState - Options resolved + validated. */
+    /** @typedef {Object} LaunchingState - Spec built, awaiting spawn. */
+    /** @typedef {Object} RunningState - Process handle active. */
+    /** @typedef {Object} FailedState - Exit summary / error. */
+
+    /**
+     * @typedef {Object} LaunchEffect
+     * @type {SpawnEffect | WatchExitEffect | ToastScriptMissingEffect | ToastSuccessEffect | ToastErrorEffect}
+     */
+
+    /** @typedef {Object} SpawnEffect - Spawn the process. */
+    /** @typedef {Object} WatchExitEffect - Watch the handle for exit. */
+    /** @typedef {Object} ToastScriptMissingEffect - Show missing-script toast. */
+    /** @typedef {Object} ToastSuccessEffect - Show success toast. */
+    /** @typedef {Object} ToastErrorEffect - Show error toast. */
+
+    /**
+     * Pure transition function: state + event → [nextState, effects].
+     * @param {LaunchState} state
+     * @param {...*} event
+     * @returns {[LaunchState, LaunchEffect[]]}
+     */
+    function transition(state, event) {
+        const phase = state.phase;
+
+        // launch event: only valid from idle or failed
+        if (event.type === "launch") {
+            if (phase === "idle" || phase === "failed") {
+                return [{ phase: "resolving" }, []];
+            }
+            return [state, []];
+        }
+
+        // scriptMissing: only valid in resolving
+        if (event.type === "scriptMissing") {
+            if (phase === "resolving") {
+                return [
+                    { phase: "failed", message: I18n.T("toast.scriptMissing") },
+                    [{ type: "toast-script-missing" }],
+                ];
+            }
+            return [state, []];
+        }
+
+        // resolved: only valid in resolving
+        if (event.type === "resolved") {
+            if (phase === "resolving") {
+                return [
+                    { phase: "launching", spec: event.spec },
+                    [{ type: "spawn", spec: event.spec }],
+                ];
+            }
+            return [state, []];
+        }
+
+        // spawned: only valid in launching
+        if (event.type === "spawned") {
+            if (phase === "launching") {
+                return [
+                    { phase: "running", handle: event.handle },
+                    [{ type: "watch-exit", handle: event.handle }],
+                ];
+            }
+            return [state, []];
+        }
+
+        // exited: only valid in running
+        if (event.type === "exited") {
+            if (phase === "running") {
+                const exit = event.exit;
+                const success = !exit.error && !exit.timedOut && exit.code === 0;
+                if (success) {
+                    return [{ phase: "idle" }, [{ type: "toast-success" }]];
+                }
+                return [
+                    { phase: "failed", message: failureMessage(exit) },
+                    [{ type: "toast-error", message: failureMessage(exit) }],
+                ];
+            }
+            return [state, []];
+        }
+
+        // Any other event/phase → no-op
+        return [state, []];
     }
 
-    // Resolve plugin options into typed values once.
+    /**
+     * Build a runtime diagnostic string from a ProcessExit (not localized).
+     * @param {ProcessExit} exit
+     * @returns {string}
+     */
+    function failureMessage(exit) {
+        if (exit.error !== undefined) return exit.error;
+        if (exit.timedOut) return "timed out";
+        if (exit.killed) return "killed";
+        if (exit.code !== undefined) return "exit code " + String(exit.code);
+        return "no exit code";
+    }
+
+    /**
+     * Run an effect returned by transition.
+     * @param {LaunchEffect} effect
+     */
+    function runEffect(effect) {
+        if (effect.type === "spawn") {
+            const handle = Process.Spawn(effect.spec);
+            dispatch({ type: "spawned", handle });
+        } else if (effect.type === "watch-exit") {
+            effect.handle.Exited.Connect(function (exit) {
+                dispatch({ type: "exited", exit });
+            });
+        } else if (effect.type === "toast-script-missing") {
+            Toast.Show({ title: I18n.T("toast.scriptMissing") });
+        } else if (effect.type === "toast-success") {
+            Toast.Success(I18n.T("toast.success"));
+        } else if (effect.type === "toast-error") {
+            Toast.Error(I18n.T("toast.error"), effect.message);
+        }
+    }
+
+    /**
+     * Dispatch an event through the state machine.
+     * @param {...*} event
+     */
+    function dispatch(event) {
+        const [next, effects] = transition(state, event);
+        state = next;
+        rev.Fire();
+        for (const effect of effects) {
+            runEffect(effect);
+        }
+    }
+
+    // Resolve plugin options into typed values for this launch.
     function resolveOptions() {
-        var opts = ctx.options;
-        var pythonPath = typeof opts.pythonPath === "string" ? opts.pythonPath : "python3.15";
-        var scriptPath = typeof opts.scriptPath === "string" ? opts.scriptPath : null;
-        var cwd = typeof opts.cwd === "string" ? opts.cwd : undefined;
-        var extraArgs = Array.isArray(opts.extraArgs) ? opts.extraArgs : [];
+        const opts = ctx.options;
+        const pythonPath =
+            typeof opts.pythonPath === "string" && opts.pythonPath.trim() !== ""
+                ? opts.pythonPath
+                : "python3.15";
+        const scriptPath =
+            typeof opts.scriptPath === "string" && opts.scriptPath.trim() !== ""
+                ? opts.scriptPath
+                : null;
+        const cwd = typeof opts.cwd === "string" ? opts.cwd : undefined;
+        const extraArgs = (Array.isArray(opts.extraArgs) ? opts.extraArgs : []).filter(
+            (a) => typeof a === "string"
+        );
         return { pythonPath: pythonPath, scriptPath: scriptPath, cwd: cwd, extraArgs: extraArgs };
     }
 
@@ -54,11 +195,8 @@ module.exports = plugin.defineWindow((ctx) => {
         return false;
     }
 
-    function placeholderToast() {
-        Toast.Show({
-            title: I18n.T("toast.placeholder"),
-        });
-    }
+    /** @type {LaunchState} */
+    let state = { phase: "idle" };
 
     ctx.AddTitlebarItem({
         id: "launch",
@@ -73,7 +211,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 label: I18n.T("button.label"),
                 title: I18n.T("button.title"),
                 icon: "terminal",
-                busy: (state.phase === "launching" || state.phase === "running"),
+                busy: state.phase === "launching" || state.phase === "running",
             };
         },
         run() {
@@ -87,8 +225,9 @@ module.exports = plugin.defineWindow((ctx) => {
         description: I18n.T("command.description"),
         group: I18n.T("command.group"),
         keywords: "pygame python game launcher",
-        enabled: function() {
-            return isDesktop && !isHeadless();
+        enabled: function () {
+            rev.Version();
+            return isDesktop && !isHeadless() && (state.phase === "idle" || state.phase === "failed");
         },
         run() {
             launch();
@@ -96,37 +235,21 @@ module.exports = plugin.defineWindow((ctx) => {
     });
 
     function launch() {
-        var opts = resolveOptions();
-
-        if (opts.scriptPath === null) {
-            Toast.Show({
-                title: I18n.T("toast.scriptMissing"),
-            });
+        if (state.phase !== "idle" && state.phase !== "failed") {
             return;
         }
-
-        transition({ phase: "launching" });
-
-        var spec = {
+        dispatch({ type: "launch" });
+        const opts = resolveOptions();
+        if (opts.scriptPath === null) {
+            dispatch({ type: "scriptMissing" });
+            return;
+        }
+        const spec = {
             program: opts.pythonPath,
-            args: [opts.scriptPath].concat(opts.extraArgs),
+            args: [opts.scriptPath, ...opts.extraArgs],
             detached: true,
             cwd: opts.cwd,
         };
-
-        var handle = Process.Spawn(spec);
-
-        transition({ phase: "running", handle: handle });
-
-        handle.Exited.Connect(function(exit) {
-            if (exit.code === 0 && !exit.error) {
-                Toast.Success(I18n.T("toast.success"));
-                transition({ phase: "idle" });
-            } else {
-                var msg = exit.error !== undefined ? exit.error : ("exit code " + String(exit.code));
-                Toast.Error(I18n.T("toast.error"), msg);
-                transition({ phase: "idle" });
-            }
-        });
+        dispatch({ type: "resolved", spec });
     }
 });

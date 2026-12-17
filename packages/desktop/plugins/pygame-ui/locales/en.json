@@ -4,7 +4,6 @@
   "command.title": "Open Pygame UI",
   "command.description": "Launch the Pygame UI overlay",
   "command.group": "General",
-  "toast.placeholder": "Pygame UI launcher — not wired yet",
   "toast.scriptMissing": "scriptPath is required but not configured",
   "toast.success": "Pygame UI process exited successfully",
   "toast.error": "Pygame UI process failed"
